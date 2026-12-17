@@ -1,9 +1,10 @@
 # Benchmark copy of SkillfulAgents/Gamut's test.yml at c417b1e9d8a774d5fac947e22b4a20d5f20e9148.
 # Only the e2e-tests job is kept: the web-chromium Playwright suite that their CI
 # splits into 5 shards on blacksmith-16vcpu-ubuntu-2404. The runner and the test
-# step change, the 5 shards become one Boba job, and PWTEST_SHARD_WEIGHTS and
-# --shard go (Boba splits the tests itself). The test step's npm script stays as
-# the Boba step's command; the step's env goes to $GITHUB_ENV.
+# step change: each of their 5 shards is one Boba job, with the same
+# PWTEST_SHARD_WEIGHTS, and the shard goes to Boba's playwright-args. The test
+# step's npm script stays as the Boba step's command; the step's env goes to
+# $GITHUB_ENV.
 # No test, assertion or Playwright config is changed.
 name: Tests
 
@@ -25,8 +26,13 @@ concurrency:
 
 jobs:
   e2e-tests:
+    name: e2e-tests (${{ matrix.shard }})
     runs-on: coldtea-boba
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -39,13 +45,14 @@ jobs:
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
 
-      # The env their shard step set, minus PWTEST_SHARD_WEIGHTS (shards only).
+      # The env their shard step set.
       - name: Set E2E env
         run: |
           {
             echo "PORT=3000"
             echo "SUPERAGENT_DATA_DIR=.e2e-data/web"
             echo "PLAYWRIGHT_WORKERS=4"
+            echo "PWTEST_SHARD_WEIGHTS=100:69:94:89:69"
             echo "PLAYWRIGHT_OUTPUT_DIR=test-results/web"
             echo "PLAYWRIGHT_HTML_REPORT=playwright-report/web"
           } >> "$GITHUB_ENV"
@@ -56,12 +63,14 @@ jobs:
           command: npm run test:e2e --
           working-directory: .
           turbo: ${{ inputs.turbo }}
+          playwright-args: --shard ${{ matrix.shard }}/5
+          check-name: Boba e2e-tests (${{ matrix.shard }}/5)
 
       - name: Upload Playwright artifacts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: e2e-playwright-artifacts
+          name: e2e-playwright-artifacts-${{ matrix.shard }}
           path: |
             test-results/
             ${{ runner.temp }}/boba-report
